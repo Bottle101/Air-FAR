@@ -1,0 +1,43 @@
+# Air-FAR (ICRA 2025) - GPU variant: the upstream Unity simulator renders the lidar.
+#
+# Layered on the CPU image (root Dockerfile). Adds the authors' prebuilt Unity environment
+# (factory, Unity 2022.3.11f1 Linux player, from the dev environment's Google Drive folder), the
+# ROS-TCP-Endpoint it connects to (127.0.0.1:10000), Xvfb as a virtual X display and VirtualGL,
+# which redirects the player's GLX/OpenGL calls to the NVIDIA GPU through EGL (no Xorg needed).
+# The CPU map lidar keeps running only as a clearance/collision monitor (its scan goes to
+# /sim_scan_unused); /registered_scan comes from Unity.
+#
+# Build (CPU image first):
+#   docker build --progress=plain -t osrr/bottle101__air-far:demo .
+#   docker build --progress=plain -f docker/Dockerfile.unity -t osrr/bottle101__air-far:unity .
+# Run (default 110 m goal; prints "[demo] RESULT: PASS|FAIL"):
+#   docker run --rm --name osrr_airfar_unity --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all \
+#       osrr/bottle101__air-far:unity
+# Long Factory mission:
+#   docker run --rm --name osrr_airfar_unity --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all \
+#       -e GOALS="-130,-120,3;100,47,3;-130,-120,3" -e GOAL_TIMEOUT=600 osrr/bottle101__air-far:unity
+# Env: same as the CPU image plus UNITY_GL=vgl (VirtualGL+EGL on the GPU, default) | mesa (Xvfb
+#      software GL, CPU only), UNITY_ARGS (extra player args), UNITY_LOG (player log path).
+FROM osrr/bottle101__air-far:demo
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python-is-python3 xvfb xauth libglu1-mesa libegl1 libvulkan1 mesa-utils curl \
+        libxcursor1 libxrandr2 libxinerama1 libxi6 libxss1 libgtk-3-0 \
+    && curl -sSLf -o /tmp/vgl.deb https://github.com/VirtualGL/virtualgl/releases/download/3.1.1/virtualgl_3.1.1_amd64.deb \
+    && apt-get install -y /tmp/vgl.deb && rm -f /tmp/vgl.deb \
+    && rm -rf /var/lib/apt/lists/*
+
+# ROS-TCP-Endpoint from the (pinned) dev environment checkout.
+RUN cd /ws/aade && . /opt/ros/noetic/setup.sh \
+    && catkin_make -j3 -DCMAKE_BUILD_TYPE=Release \
+         -DCATKIN_WHITELIST_PACKAGES="local_planner;terrain_analysis;terrain_analysis_ext;vehicle_simulator;visualization_tools;ros_tcp_endpoint"
+
+# Unity factory environment (436 MB zip; binary + data ~0.8 GB).
+RUN mkdir -p /unity && cd /tmp && gdown -q 1MEDelzKY3wgny8w-kmaQ1yvUK5ZeQQ0T -O factory.zip \
+    && unzip -q factory.zip 'factory/environment/*' -d /unity && rm -f factory.zip \
+    && chmod +x /unity/factory/environment/factory.x86_64
+
+COPY docker /opt/airfar_docker
+RUN rm -rf /ws/airfar/src/airfar_demo && cp -r /opt/airfar_docker/airfar_demo /ws/airfar/src/airfar_demo
+ENV NVIDIA_DRIVER_CAPABILITIES=all
+CMD ["/opt/airfar_docker/run_demo_unity.sh"]

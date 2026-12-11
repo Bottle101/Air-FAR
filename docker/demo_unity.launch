@@ -1,0 +1,56 @@
+<!-- Air-FAR demo with the upstream Unity simulator (GPU) rendering /registered_scan.
+     Same stack as demo.launch; the Unity player itself is started by run_demo_unity.sh. -->
+<launch>
+  <arg name="map_file" default="/maps/factory/map.ply"/>
+  <arg name="config" default="outdoor"/>
+  <arg name="airfar_config" default="outdoor"/>
+  <arg name="vehicleX" default="0"/>
+  <arg name="vehicleY" default="0"/>
+  <arg name="vehicleZ" default="1.5"/>
+  <arg name="vehicleYaw" default="0"/>
+  <arg name="goals" default="100,47,3"/>
+  <arg name="goal_timeout" default="600"/>
+  <arg name="stall_recovery" default="nudge"/>  <!-- nudge | resend -->
+
+  <include file="$(find ros_tcp_endpoint)/launch/endpoint.launch"/>
+
+  <include file="$(find local_planner)/launch/local_planner_$(arg config).launch">
+    <arg name="autonomyMode" value="true"/>
+    <arg name="stateEstimationTopic" value="/state_estimation"/>
+    <arg name="depthCloudTopic" value="/registered_scan"/>
+    <arg name="goalX" value="$(arg vehicleX)"/>
+    <arg name="goalY" value="$(arg vehicleY)"/>
+    <arg name="sim_name" value="unity"/>
+  </include>
+  <include file="$(find terrain_analysis)/launch/terrain_analysis.launch"/>
+  <include file="$(find terrain_analysis_ext)/launch/terrain_analysis_ext.launch">
+    <arg name="checkTerrainConn" value="true"/>
+  </include>
+  <include file="$(find vehicle_simulator)/launch/vehicle_simulator_unity.launch">
+    <arg name="vehicleX" value="$(arg vehicleX)"/>
+    <arg name="vehicleY" value="$(arg vehicleY)"/>
+    <arg name="vehicleZ" value="$(arg vehicleZ)"/>
+    <arg name="vehicleYaw" value="$(arg vehicleYaw)"/>
+    <arg name="sim_name" value="unity"/>
+  </include>
+
+  <!-- clearance / collision monitor only (scan not used) -->
+  <node pkg="airfar_demo" type="map_lidar_sim.py" name="map_lidar_sim" output="screen" required="true">
+    <param name="map_file" value="$(arg map_file)"/>
+    <param name="publish_scan" value="false"/>
+  </node>
+
+  <node pkg="airfar_planner" type="airfar_planner" name="airfar_planner" output="screen" required="true">
+    <rosparam command="load" file="$(find airfar_planner)/config/$(arg airfar_config).yaml"/>
+    <remap from="/odom_world" to="/state_estimation"/>
+    <remap from="/terrain_cloud" to="/terrain_map_ext"/>
+    <remap from="/scan_cloud" to="/registered_scan"/>
+    <remap from="/terrain_local_cloud" to="/terrain_map"/>
+  </node>
+
+  <node pkg="airfar_demo" type="demo_runner.py" name="airfar_demo_runner" output="screen" required="true">
+    <param name="goals" value="$(arg goals)"/>
+    <param name="goal_timeout" value="$(arg goal_timeout)"/>
+    <param name="stall_recovery" value="$(arg stall_recovery)"/>
+  </node>
+</launch>

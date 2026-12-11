@@ -1,0 +1,22 @@
+--- a/src/airfar_planner/src/contour_graph.cpp	2026-12-06 10:22:58.275946454 +0100
++++ b/src/airfar_planner/src/contour_graph.cpp	2026-12-06 10:22:58.288946548 +0100
+@@ -710,7 +710,10 @@
+         contour_mat.at<float>(i, 0) = contour_graph[i]->position.x;
+         contour_mat.at<float>(i, 1) = contour_graph[i]->position.y;
+     }
+-    if (contour_mat.empty()) return;
++    if ((int)contour_graph.size() < ctgraph_params_.knn_search_num_) {  // [replication patch] too few nodes for knn: drop (stale) index
++        multi_contour_graph_kdtree_[layer_id].reset();
++        return;
++    }
+ 
+     multi_contour_graph_kdtree_[layer_id].reset(new cv::flann::Index(contour_mat, *indexParams));
+     is_kdtree_built_= true;
+@@ -722,6 +725,7 @@
+     node_mat.at<float>(0, 0) = node->position.x;
+     node_mat.at<float>(0, 1) = node->position.y;
+     cv::Mat indices_mat, dists;
++    if (!multi_contour_graph_kdtree_[layer_id]) return;  // [replication patch] no index for this layer
+     multi_contour_graph_kdtree_[layer_id]->knnSearch(node_mat, indices_mat, dists, ctgraph_params_.knn_search_num_);
+     // Transfer the results back
+     for (int i = 0; i < indices_mat.rows; i++) {
